@@ -64,6 +64,7 @@ const AdminDashboard = () => {
   const [recentUsers, setRecentUsers] = useState([]);
   const [recentActivities, setRecentActivities] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState(null);
 
   useEffect(() => {
@@ -72,6 +73,7 @@ const AdminDashboard = () => {
 
   const fetchDashboardData = async () => {
     setLoading(true);
+    setError(false);
     try {
       const [statsRes, usersRes, activitiesRes] = await Promise.all([
         api.get('/admin/dashboard'),
@@ -83,13 +85,37 @@ const AdminDashboard = () => {
       setRecentActivities(activitiesRes.data.slice(0, 8));
       setLastRefreshed(new Date());
     } catch (error) {
-      console.error('Error:', error);
+      console.error('Dashboard fetch error:', error);
+      setError(true);
     } finally {
       setLoading(false);
     }
   };
 
   if (loading) return <LoadingSpinner fullScreen />;
+
+  // Connection error state
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6">
+        <div className="w-16 h-16 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-center text-3xl">
+          ⚠️
+        </div>
+        <div className="text-center">
+          <h2 className="text-2xl font-black text-white mb-2">Connection Failed</h2>
+          <p className="text-gray-500 text-sm max-w-sm">
+            Could not reach the backend server. Make sure the backend is running on port 5000.
+          </p>
+        </div>
+        <button
+          onClick={fetchDashboardData}
+          className="flex items-center gap-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black uppercase tracking-widest text-sm transition-all shadow-lg"
+        >
+          ↻ Retry Connection
+        </button>
+      </div>
+    );
+  }
 
   const winRate = stats
     ? stats.completedMatches > 0

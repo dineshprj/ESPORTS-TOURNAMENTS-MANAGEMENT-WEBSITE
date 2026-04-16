@@ -39,8 +39,8 @@ const AdminUsers = () => {
 
   const handleDelete = async () => {
     try {
-      await api.delete(`/admin/users/${selectedUser.id}`);
-      setUsers(users.filter(u => u.id !== selectedUser.id));
+      await api.delete(`/admin/users/${selectedUser._id}`);
+      setUsers(users.filter(u => u._id !== selectedUser._id));
       toast.success('User deleted successfully');
     } catch (error) {
       toast.error('Failed to delete user');
@@ -64,8 +64,8 @@ const AdminUsers = () => {
 
   const handleUpdate = async () => {
     try {
-      const response = await api.put(`/admin/users/${selectedUser.id}`, editForm);
-      setUsers(users.map(u => u.id === selectedUser.id ? response.data : u));
+      const response = await api.put(`/admin/users/${selectedUser._id}`, editForm);
+      setUsers(users.map(u => u._id === selectedUser._id ? response.data : u));
       toast.success('User updated successfully');
       setShowEditModal(false);
     } catch (error) {
@@ -79,7 +79,7 @@ const AdminUsers = () => {
         isActive: !currentStatus 
       });
       setUsers(users.map(u => 
-        u.id === userId ? response.data : u
+        u._id === userId ? response.data : u
       ));
       toast.success(`User ${!currentStatus ? 'activated' : 'deactivated'}`);
     } catch (error) {
@@ -133,7 +133,7 @@ const AdminUsers = () => {
           </thead>
           <tbody className="divide-y divide-white/5">
             {filteredUsers.map((user) => (
-              <tr key={user.id} className="hover:bg-white/5 transition-colors">
+              <tr key={user._id} className="hover:bg-white/5 transition-colors">
                 <td className="px-6 py-4">
                   <div className="flex items-center space-x-4">
                     <div className="w-12 h-12 bg-indigo-900 border border-indigo-500/50 rounded-full flex items-center justify-center shadow-lg">
@@ -150,8 +150,8 @@ const AdminUsers = () => {
                     value={user.role}
                     onChange={async (e) => {
                       try {
-                        await api.patch(`/admin/users/${user.id}/role`, { role: e.target.value });
-                        setUsers(users.map(u => u.id === user.id ? { ...u, role: e.target.value } : u));
+                        await api.patch(`/admin/users/${user._id}/role`, { role: e.target.value });
+                        setUsers(users.map(u => u._id === user._id ? { ...u, role: e.target.value } : u));
                         toast.success('Role updated');
                       } catch (error) {
                         toast.error('Failed to update role');
@@ -166,7 +166,7 @@ const AdminUsers = () => {
                 <td className="px-6 py-4 text-gray-300">{user.game || 'Not set'}</td>
                 <td className="px-6 py-4">
                   <button
-                    onClick={() => handleToggleStatus(user.id, user.isActive)}
+                    onClick={() => handleToggleStatus(user._id, user.isActive)}
                     className={`px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider border transition-colors ${
                       user.isActive
                         ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
@@ -184,6 +184,7 @@ const AdminUsers = () => {
                     <button
                       onClick={() => handleEdit(user)}
                       className="p-2.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-xl hover:bg-indigo-500/20 transition-all"
+                      title="Edit user"
                     >
                       <PencilIcon className="w-5 h-5" />
                     </button>

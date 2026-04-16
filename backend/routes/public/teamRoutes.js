@@ -4,12 +4,23 @@ const Team = require('../../models/Team');
 const crypto = require('crypto');
 const { protect } = require('../../middleware/auth');
 
-// Get all active teams
+// Get all active teams (exclude temp enrollment teams)
 router.get('/', async (req, res) => {
   try {
-    const teams = await Team.find({ status: 'active' })
+    const teams = await Team.find({ status: 'active', isTemp: { $ne: true } })
       .populate('captain', 'username')
       .limit(20);
+    res.json(teams);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Get ALL teams the current user belongs to (including temp enrollment teams)
+// Used by TournamentDetails to detect if a user is already enrolled
+router.get('/mine', protect, async (req, res) => {
+  try {
+    const teams = await Team.find({ members: req.user._id }).lean();
     res.json(teams);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -95,7 +106,8 @@ router.post('/quick', protect, async (req, res) => {
       captain: req.user._id,
       members: [req.user._id],
       inGameNames: (inGameNames || []).filter(n => n && n.trim()),
-      status: 'active'
+      status: 'active',
+      isTemp: true   // Hidden from public listings and user dashboard
     });
 
     res.status(201).json(team);

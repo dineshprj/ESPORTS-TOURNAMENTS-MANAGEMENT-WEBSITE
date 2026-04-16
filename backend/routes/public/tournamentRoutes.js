@@ -10,7 +10,21 @@ router.get('/', async (req, res) => {
   try {
     const tournaments = await Tournament.find()
       .sort({ startDate: 1 })
-      .limit(10);
+      .limit(50);
+    res.json(tournaments);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Get all tournaments a specific team is enrolled in
+// Used by the Command Console on the Team page
+router.get('/by-team/:teamId', protect, async (req, res) => {
+  try {
+    const { teamId } = req.params;
+    const tournaments = await Tournament.find({ teams: teamId })
+      .sort({ startDate: -1 })
+      .select('name game status startDate roomDetails teams slotMap');
     res.json(tournaments);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -39,7 +53,7 @@ router.get('/:id', async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 });
-// Get room credentials securely
+// Get room credentials securely (only for registered teams)
 router.post('/:id/room-access', protect, async (req, res) => {
   try {
     const { teamId } = req.body;
@@ -48,16 +62,28 @@ router.post('/:id/room-access', protect, async (req, res) => {
     const tournament = await Tournament.findById(req.params.id);
     if (!tournament) return res.status(404).json({ message: 'Tournament not found' });
 
-    // Validate registration
-    if (!tournament.teams.includes(teamId)) {
+    // Fix: Use .toString() comparison — Mongoose stores ObjectIds, not strings
+    const isRegistered = tournament.teams.some(t => t.toString() === teamId.toString());
+    if (!isRegistered) {
       return res.status(403).json({ message: 'Your team is not registered for this tournament' });
     }
 
-    res.json(tournament.roomDetails || { roomId: 'Not Set', password: 'Not Set' });
+    const details = tournament.roomDetails || {};
+    const hasCredentials = !!(details.roomId && details.roomId !== 'Not Set');
+
+    res.json({
+      roomId:         details.roomId   || null,
+      password:       details.password || null,
+      hasCredentials,
+      message: hasCredentials
+        ? 'Room credentials are ready'
+        : 'Credentials will be shared before tournament start'
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
+
 
 // Register a team for a tournament
 router.post('/:id/register', protect, async (req, res) => {
@@ -75,9 +101,17 @@ router.post('/:id/register', protect, async (req, res) => {
     const tournament = await Tournament.findById(req.params.id);
     if (!tournament) return res.status(404).json({ message: 'Tournament not found' });
 
-    // Validate Team Status
-    if (team.status !== 'active') {
-       return res.status(403).json({ message: `Your team's status is currently '${team.status}'. Only 'active' (Admin Approved) teams can register.` });
+    // Enforce platform-wide registration setting
+    const Settings = require('../../models/Settings');
+    const settings = await Settings.findOne();
+    if (settings && !settings.registrationOpen) {
+      return res.status(403).json({ message: 'Tournament registration is temporarily closed by the administrator.' });
+    }
+
+
+    // Validate Team Status — skip this check for auto-generated temp enrollment teams
+    if (!team.isTemp && team.status !== 'active') {
+       return res.status(403).json({ message: `Your team's status is '${team.status}'. Only approved (active) teams can register. Contact admin.` });
     }
 
     // Validate registration limits

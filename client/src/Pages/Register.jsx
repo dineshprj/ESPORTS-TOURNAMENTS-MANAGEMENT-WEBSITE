@@ -1,6 +1,8 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import { settingsAPI } from '../services/api';
+
 
 const EyeIcon = ({ open }) => (
   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -35,10 +37,23 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   const [pwStrength, setPwStrength] = useState(0); // 0-4
 
+  const [isRegistrationClosed, setIsRegistrationClosed] = useState(false);
+
   const navigate = useNavigate();
   const { user, login } = useContext(AuthContext);
 
-  useEffect(() => { if (user) navigate('/dashboard', { replace: true }); }, [user, navigate]);
+  useEffect(() => {
+    const checkStatus = async () => {
+      try {
+        const { data } = await settingsAPI.getPublic();
+        if (data && data.registrationOpen === false) {
+           setIsRegistrationClosed(true);
+        }
+      } catch (err) { console.error('Settings check failed:', err); }
+    };
+    checkStatus();
+    if (user) navigate('/dashboard', { replace: true });
+  }, [user, navigate]);
 
   const set = (key) => (e) => {
     const val = e.target.value;
@@ -162,7 +177,30 @@ const Register = () => {
             </div>
           </div>
 
-          {step === 'form' ? (
+          {isRegistrationClosed ? (
+            /* ── Registration Closed State ── */
+            <div className="bg-[#0f111a] border border-white/[0.08] rounded-[2.5rem] p-12 text-center shadow-2xl relative overflow-hidden group">
+              {/* Background glow */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-indigo-600/10 rounded-full blur-[80px]" />
+              
+              <div className="relative z-10">
+                <div className="w-20 h-20 bg-amber-500/10 border border-amber-500/20 rounded-3xl flex items-center justify-center mx-auto mb-8 text-4xl shadow-lg">
+                  🔒
+                </div>
+                <h2 className="text-3xl font-black text-white mb-4 tracking-tight uppercase">Registration Locked</h2>
+                <p className="text-gray-400 text-lg font-light leading-relaxed mb-10 max-w-sm mx-auto">
+                  Our system is currently at maximum capacity or registration has been temporarily closed for maintenance.
+                </p>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-10">
+                  <p className="text-indigo-400 font-bold uppercase tracking-widest text-[10px] mb-2">Notice from HQ</p>
+                  <p className="text-gray-300 text-sm italic">"The initialize sequence is currently locked. Status monitoring is active. Please check back later."</p>
+                </div>
+                <Link to="/" className="inline-flex items-center gap-3 px-10 py-4 bg-white text-black rounded-2xl font-black uppercase tracking-widest text-xs hover:bg-gray-200 transition-all shadow-xl">
+                  <span>← Return to base</span>
+                </Link>
+              </div>
+            </div>
+          ) : step === 'form' ? (
             <>
               <div className="mb-8">
                 <h1 className="text-3xl font-black text-white mb-2">Create your account</h1>

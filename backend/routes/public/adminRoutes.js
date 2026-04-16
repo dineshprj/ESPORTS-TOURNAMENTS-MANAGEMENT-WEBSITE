@@ -110,8 +110,8 @@ router.get('/dashboard', async (req, res) => {
       ongoingTournaments, upcomingTournaments,
       totalCertificates, totalTournaments
     ] = await Promise.all([
-      User.countDocuments(),
-      User.countDocuments({ isActive: true }),
+      User.countDocuments({ role: { $ne: 'admin' } }),
+      User.countDocuments({ role: { $ne: 'admin' }, isActive: true }),
       Team.countDocuments({ status: 'active' }),
       Team.countDocuments({ status: 'pending' }),
       Match.countDocuments({ status: 'live' }),
@@ -131,12 +131,12 @@ router.get('/dashboard', async (req, res) => {
     const totalRevenue = revenueResult.length > 0 ? Math.round(revenueResult[0].total / 100) : 0;
     const totalPayments = await Payment.countDocuments({ status: 'paid' });
 
-    // Recent users this month vs last month for growth
+    // Recent users this month vs last month for growth (players only)
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const usersThisMonth = await User.countDocuments({ createdAt: { $gte: startOfMonth } });
-    const usersLastMonth = await User.countDocuments({ createdAt: { $gte: startOfLastMonth, $lt: startOfMonth } });
+    const usersThisMonth = await User.countDocuments({ role: { $ne: 'admin' }, createdAt: { $gte: startOfMonth } });
+    const usersLastMonth = await User.countDocuments({ role: { $ne: 'admin' }, createdAt: { $gte: startOfLastMonth, $lt: startOfMonth } });
     const userGrowth = usersLastMonth > 0 ? Math.round(((usersThisMonth - usersLastMonth) / usersLastMonth) * 100) : (usersThisMonth > 0 ? 100 : 0);
 
     const teamsThisMonth = await Team.countDocuments({ createdAt: { $gte: startOfMonth } });
@@ -171,7 +171,7 @@ router.get('/dashboard', async (req, res) => {
 // Get all users
 router.get('/users', async (req, res) => {
   try {
-    const users = await User.find().select('-password').sort('-createdAt');
+    const users = await User.find({ role: { $ne: 'admin' } }).select('-password').sort('-createdAt');
     res.json(users);
   } catch (error) {
     console.error('Get users error:', error);
@@ -668,12 +668,54 @@ router.delete('/certificates/:id', async (req, res) => {
   }
 });
 
+// ==================== NOTIFICATIONS ====================
+
+// Get admin notification summary (pending teams, open tickets, live matches)
+router.get('/notifications', async (req, res) => {
+  try {
+    const SupportTicket = require('../../models/SupportTicket');
+
+    const [pendingTeams, openTickets, liveMatches, upcomingTournaments] = await Promise.all([
+      Team.countDocuments({ status: 'pending' }),
+      SupportTicket.countDocuments({ status: 'open' }),
+      Match.countDocuments({ status: 'live' }),
+      Tournament.countDocuments({
+        status: 'upcoming',
+        startDate: { $gte: new Date(), $lte: new Date(Date.now() + 24 * 60 * 60 * 1000) }
+      })
+    ]);
+
+    // Fetch the actual items for the dropdown panel
+    const [pendingTeamList, openTicketList] = await Promise.all([
+      Team.find({ status: 'pending' }).select('name game createdAt').sort('-createdAt').limit(5),
+      SupportTicket.find({ status: 'open' }).select('subject name category createdAt').sort('-createdAt').limit(5),
+    ]);
+
+    const totalCount = pendingTeams + openTickets + liveMatches;
+
+    res.json({
+      totalCount,
+      pendingTeams,
+      openTickets,
+      liveMatches,
+      upcomingTournaments,
+      items: {
+        teams: pendingTeamList,
+        tickets: openTicketList,
+      }
+    });
+  } catch (error) {
+    console.error('Notifications error:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
 // ==================== ACTIVITY LOGS ====================
 
 // Get recent activities
 router.get('/activities', async (req, res) => {
   try {
-    const recentUsers = await User.find().sort('-createdAt').limit(5).select('username createdAt');
+    const recentUsers = await User.find({ role: { $ne: 'admin' } }).sort('-createdAt').limit(5).select('username createdAt email');
     const recentMatches = await Match.find().sort('-createdAt').limit(5).select('tournament status createdAt');
     const recentTeams = await Team.find().sort('-createdAt').limit(5).select('name status createdAt');
     

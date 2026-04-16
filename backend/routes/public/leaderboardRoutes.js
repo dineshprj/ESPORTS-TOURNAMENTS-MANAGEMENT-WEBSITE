@@ -5,7 +5,7 @@ const User = require('../../models/User');
 // Get top players
 router.get('/', async (req, res) => {
   try {
-    const players = await User.find()
+    const players = await User.find({ role: { $ne: 'admin' } })
       .select('username wins losses level xp rank')
       .sort({ wins: -1, xp: -1 })
       .limit(50);
@@ -18,7 +18,7 @@ router.get('/', async (req, res) => {
 // Get top players by game
 router.get('/game/:game', async (req, res) => {
   try {
-    const players = await User.find({ game: req.params.game })
+    const players = await User.find({ game: req.params.game, role: { $ne: 'admin' } })
       .select('username wins losses level xp rank')
       .sort({ wins: -1 })
       .limit(20);

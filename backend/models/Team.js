@@ -56,6 +56,12 @@ const TeamSchema = new mongoose.Schema({
     type: String,
     enum: ['pending', 'active', 'inactive', 'disbanded'],
     default: 'pending'
+  },
+  isTemp: {
+    // Auto-generated temp team created during tournament enrollment.
+    // These are hidden from public team listings and the user's dashboard.
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true

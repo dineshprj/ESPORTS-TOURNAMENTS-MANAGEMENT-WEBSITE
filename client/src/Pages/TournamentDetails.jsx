@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import PaymentModal from '../Components/PaymentModal';
 
 // Prize distribution utility (mirrors backend logic)
 
@@ -53,15 +54,7 @@ const calcPrizeBreakdown = (game, entryFee, enrolledTeams, maxTeams) => {
   return { isCS: false, isSolo: false, winnersPool, organizerFee, totalCollected, maxPool, placements, killBountyPool: 0, perKillValue: 0 };
 };
 
-const loadRazorpayScript = () => {
-  return new Promise((resolve) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-};
+// Removed: loadRazorpayScript — replaced by in-house PaymentModal
 
 const TournamentDetails = () => {
   const { id } = useParams();
@@ -79,6 +72,10 @@ const TournamentDetails = () => {
   const [hasAgreedToRules, setHasAgreedToRules] = useState(false);
   const [roomDetails, setRoomDetails] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
+  const [paymentModal, setPaymentModal] = useState(false);
+  const [pendingTeamId, setPendingTeamId] = useState(null);
+  const [enrollError, setEnrollError] = useState('');
+  const [copiedField, setCopiedField] = useState(null); // 'roomId' | 'password'
 
   const isRegisteredState = !!myRegisteredTeamId;
 
@@ -175,12 +172,33 @@ const TournamentDetails = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
-      if (data.teams) {
-        setUserTeams(data.teams);
-        const registeredTeam = data.teams.find(t => tourneyData.teams.includes(t._id));
-        if (registeredTeam) {
-            setMyRegisteredTeamId(registeredTeam._id);
-        }
+
+      // data.teams = non-temp teams only (for display)
+      // But we need all teams to check if user is registered (via temp teams)
+      // So we fetch the user's full team list from a separate call
+      if (data.teams) setUserTeams(data.teams);
+
+      // Check if user is registered by scanning ALL their teams (incl. temp)
+      // via a separate endpoint that returns all team IDs
+      const allTeamsRes = await fetch('/api/teams/mine', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      
+      let allTeamIds = [];
+      if (allTeamsRes.ok) {
+        const allTeams = await allTeamsRes.json();
+        allTeamIds = allTeams.map(t => t._id?.toString());
+      } else {
+        // Fallback: use non-temp teams only
+        allTeamIds = (data.teams || []).map(t => t._id?.toString());
+      }
+
+      // Find which team of mine is in this tournament's team list
+      const tournamentTeamStrings = (tourneyData.teams || []).map(t => t.toString());
+      const matchingTeamId = allTeamIds.find(tid => tournamentTeamStrings.includes(tid));
+
+      if (matchingTeamId) {
+        setMyRegisteredTeamId(matchingTeamId);
       }
     } catch (error) {
       console.error('Error fetching user teams:', error);
@@ -192,40 +210,31 @@ const TournamentDetails = () => {
       const token = localStorage.getItem('token');
       const response = await fetch(`/api/tournaments/${id}/register`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ teamId: targetTeamId })
       });
       const data = await response.json();
       if (response.ok) {
-        const slotMsg = data.assignedSlot
-          ? `\n🎰 Your Slot Number: #${data.assignedSlot}`
-          : '';
-        alert(`✅ Successfully enrolled in tournament!${slotMsg}\n\nYou can view your slot number in your Dashboard.`);
-        window.location.reload(); 
+        window.location.reload();
       } else {
-        alert(data.message || 'Error registering');
+        setEnrollError(data.message || 'Error registering for this tournament.');
+        setRegistering(false);
       }
     } catch (error) {
       console.error('Registration error:', error);
-      alert('Network error during registration');
-    } finally {
+      setEnrollError('Network error during registration. Please try again.');
       setRegistering(false);
     }
   };
 
   const handleRegister = async () => {
-    if (!user) {
-      alert('Please login to enroll in this tournament.');
-      navigate('/login');
-      return;
-    }
-    
-    // Validate IGNs
+    if (!user) { navigate('/login'); return; }
+    setEnrollError('');
+
+    // Validate teammate IGNs
     if (teammateIGNs.length > 0 && teammateIGNs.some(ign => ign.trim() === '')) {
-       return alert(`Please provide all ${teammateIGNs.length} teammate IGN(s) required for ${tournament.game}.`);
+      setEnrollError(`Please provide all ${teammateIGNs.length} teammate IGN(s) required for ${tournament.game}.`);
+      return;
     }
 
     setRegistering(true);
@@ -242,84 +251,29 @@ const TournamentDetails = () => {
       if (!teamRes.ok) throw new Error(teamData.message || 'Failed to initialize squad');
       dynamicTeamId = teamData._id;
     } catch (teamErr) {
-       console.error(teamErr);
-       setRegistering(false);
-       return alert('Failed to create dynamic registration profile.');
+      setEnrollError(teamErr.message || 'Failed to create registration profile.');
+      setRegistering(false);
+      return;
     }
 
     if (tournament.entryFee > 0) {
-      const res = await loadRazorpayScript();
-      if (!res) {
-        setRegistering(false);
-        return alert("Razorpay SDK failed to load. Are you online?");
-      }
-
-      try {
-        const orderRes = await fetch('/api/payment/create-order', {
-          method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          },
-          body: JSON.stringify({ tournamentId: id, teamId: dynamicTeamId })
-        });
-        const orderData = await orderRes.json();
-        
-        if (!orderData.id) {
-          setRegistering(false);
-          return alert('Failed to create payment order');
-        }
-
-        const options = {
-          key: import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_SYMPn0xb91jqrH",
-          amount: orderData.amount,
-          currency: orderData.currency,
-          name: "Esports Platform",
-          description: `Entry Fee for ${tournament.name}`,
-          order_id: orderData.id,
-          handler: async function (response) {
-            const verifyRes = await fetch('/api/payment/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                tournamentId: id,
-                teamId: dynamicTeamId,
-                userId: user.id || user._id
-              })
-            });
-            const verifyData = await verifyRes.json();
-            if (verifyData.success) {
-              proceedWithRegistration(dynamicTeamId);
-            } else {
-              setRegistering(false);
-              alert('Payment verification failed');
-            }
-          },
-          modal: {
-            ondismiss: function() {
-              setRegistering(false);
-            }
-          },
-          prefill: {
-            name: user.username || 'User',
-            email: user.email || 'user@example.com'
-          },
-          theme: { color: "#4F46E5" }
-        };
-
-        const paymentObject = new window.Razorpay(options);
-        paymentObject.open();
-      } catch (err) {
-         console.error('Payment flow error', err);
-         setRegistering(false);
-      }
+      // Paid tournament — open payment modal
+      setPendingTeamId(dynamicTeamId);
+      setPaymentModal(true);
+      setRegistering(false); // re-enable button; modal controls the flow
     } else {
-      proceedWithRegistration(dynamicTeamId);
+      // Free tournament — enroll directly
+      await proceedWithRegistration(dynamicTeamId);
     }
   };
+
+  // Called by PaymentModal after simulated payment succeeds + is recorded
+  const handlePaymentSuccess = async () => {
+    setPaymentModal(false);
+    setRegistering(true);
+    await proceedWithRegistration(pendingTeamId);
+  };
+
 
   const handleIssueCertificate = async () => {
     if (!winnerTeamId) return alert('No team selected to win.');
@@ -396,7 +350,7 @@ const TournamentDetails = () => {
               </div>
               <h1 className="text-5xl md:text-7xl font-bold mb-4 tracking-tight">{tournament.name}</h1>
               <p className="text-xl text-gray-400 font-light max-w-2xl">
-                Deploying Date: {new Date(tournament.startDate).toLocaleDateString()}
+                Start Date: {new Date(tournament.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
               </p>
             </div>
             
@@ -824,11 +778,18 @@ const TournamentDetails = () => {
                       </label>
                     </div>
                     
-                    <button 
+                    {/* Inline error display */}
+                    {enrollError && (
+                      <div className="bg-red-950/50 border border-red-500/30 rounded-xl px-4 py-3 mt-2">
+                        <p className="text-red-300 text-sm font-medium">⚠ {enrollError}</p>
+                      </div>
+                    )}
+
+                    <button
                       onClick={handleRegister}
                       disabled={registering || isRegistered || !hasAgreedToRules}
                       className={`w-full py-4 rounded-xl font-bold transition-all shadow-lg mt-4 ${
-                        isRegistered 
+                        isRegistered
                         ? 'bg-green-500/20 text-green-400 border border-green-500/30 cursor-not-allowed'
                         : (registering || !hasAgreedToRules)
                         ? 'bg-indigo-600/30 text-white/50 cursor-not-allowed'
@@ -840,23 +801,90 @@ const TournamentDetails = () => {
                   </>
                 )}
 
-                {/* Room Details Secure Box */}
-                {isRegistered && roomDetails && (
-                  <div className="mt-6 border border-emerald-500/30 bg-emerald-900/20 p-5 rounded-2xl animate-fade-in shadow-[0_0_20px_rgba(16,185,129,0.1)]">
-                     <h3 className="text-emerald-400 font-black uppercase text-sm tracking-widest mb-4 flex items-center justify-center">
-                       <span className="mr-2">🔒</span> Command Center Access
-                     </h3>
-                     <div className="space-y-3">
-                        <div className="flex justify-between items-center bg-black/40 p-3 rounded-lg border border-white/5">
-                          <span className="text-gray-400 text-xs font-bold uppercase">Room ID</span>
-                          <span className="text-white font-mono font-bold tracking-wider">{roomDetails.roomId || 'Pending'}</span>
+                {/* ── COMMAND CENTER (Room Credentials) ── */}
+                {isRegistered && (
+                  <div className="mt-6">
+                    {roomDetails ? (
+                      roomDetails.hasCredentials ? (
+                        /* Credentials are LIVE */
+                        <div className="border border-emerald-500/40 bg-emerald-950/30 rounded-2xl overflow-hidden">
+                          <div className="px-5 py-4 border-b border-emerald-500/20 flex items-center gap-3">
+                            <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
+                            <span className="text-emerald-400 font-black text-sm uppercase tracking-widest">Room Credentials Ready</span>
+                          </div>
+                          <div className="p-5 space-y-3">
+
+                            {/* Room ID */}
+                            <div className="bg-black/50 border border-white/[0.06] rounded-xl p-3.5 flex items-center justify-between gap-3">
+                              <div>
+                                <p className="text-gray-500 text-[9px] font-black uppercase tracking-widest mb-1">Room ID</p>
+                                <p className="text-white font-mono font-bold text-base tracking-wider">{roomDetails.roomId}</p>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard.writeText(roomDetails.roomId);
+                                  setCopiedField('roomId');
+                                  setTimeout(() => setCopiedField(null), 2000);
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-widest transition-all shrink-0 ${
+                                  copiedField === 'roomId'
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10 hover:text-white'
+                                }`}
+                              >
+                                {copiedField === 'roomId' ? '✓ Copied' : 'Copy'}
+                              </button>
+                            </div>
+
+                            {/* Password */}
+                            <div className="bg-black/50 border border-amber-500/10 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                              <div>
+                                <p className="text-gray-500 text-[9px] font-black uppercase tracking-widest mb-1">Password</p>
+                                <p className="text-amber-300 font-mono font-bold text-base tracking-wider">{roomDetails.password}</p>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard.writeText(roomDetails.password);
+                                  setCopiedField('password');
+                                  setTimeout(() => setCopiedField(null), 2000);
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-widest transition-all shrink-0 ${
+                                  copiedField === 'password'
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10 hover:text-white'
+                                }`}
+                              >
+                                {copiedField === 'password' ? '✓ Copied' : 'Copy'}
+                              </button>
+                            </div>
+
+                            <p className="text-[10px] text-gray-600 text-center pt-1 leading-tight">
+                              🔒 These credentials are for your team only. Do not share.
+                            </p>
+                          </div>
                         </div>
-                        <div className="flex justify-between items-center bg-black/40 p-3 rounded-lg border border-white/5">
-                          <span className="text-gray-400 text-xs font-bold uppercase">Password</span>
-                          <span className="text-yellow-400 font-mono font-bold tracking-wider">{roomDetails.password || 'Pending'}</span>
+                      ) : (
+                        /* Credentials not yet set by admin */
+                        <div className="border border-indigo-500/20 bg-indigo-950/20 rounded-2xl p-5 text-center space-y-3">
+                          <div className="w-10 h-10 bg-indigo-500/10 border border-indigo-500/20 rounded-full flex items-center justify-center mx-auto">
+                            <span className="text-lg">🔐</span>
+                          </div>
+                          <div>
+                            <p className="text-indigo-300 font-black text-sm mb-1">You're Registered!</p>
+                            <p className="text-gray-500 text-xs">Room credentials will be shared before the tournament starts. Check back closer to the start date.</p>
+                          </div>
+                          <div className="bg-black/30 rounded-xl p-2.5 border border-white/[0.05]">
+                            <p className="text-[10px] text-gray-600">📅 Start: <span className="text-gray-400 font-bold">{new Date(tournament.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span></p>
+                          </div>
                         </div>
-                     </div>
-                     <p className="text-center text-[10px] text-gray-500 mt-4 leading-tight">These credentials are exclusively for your team. Sharing them will result in an immediate permanent ban.</p>
+                      )
+                    ) : (
+                      /* Loading / fetching credentials */
+                      <div className="border border-white/[0.06] bg-white/[0.02] rounded-2xl p-5 text-center">
+                        <div className="w-5 h-5 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-gray-600 text-xs">Loading room access...</p>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -865,6 +893,17 @@ const TournamentDetails = () => {
 
         </div>
       </div>
+
+      {/* Payment Modal */}
+      <PaymentModal
+        isOpen={paymentModal}
+        onClose={() => { setPaymentModal(false); setRegistering(false); }}
+        amount={tournament?.entryFee}
+        tournamentName={tournament?.name}
+        tournamentId={id}
+        teamId={pendingTeamId}
+        onSuccess={handlePaymentSuccess}
+      />
     </div>
   );
 };

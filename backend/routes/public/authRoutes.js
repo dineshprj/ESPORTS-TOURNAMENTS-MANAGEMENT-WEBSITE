@@ -97,6 +97,13 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ message: 'Account is deactivated' });
     }
 
+    // Admins must use the admin panel — not the player login
+    if (user.role === 'admin') {
+      return res.status(403).json({
+        message: 'Admin accounts cannot log in here. Please use the Admin Panel.'
+      });
+    }
+
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid credentials' });
@@ -143,8 +150,12 @@ router.post('/send-otp', async (req, res) => {
     let user = await User.findOne({ email: email.toLowerCase() }).select('+otpCode +otpExpire');
 
     if (!user) {
-      // User doesn't exist yet
       return res.status(404).json({ message: 'No account found with this email. Please register first.' });
+    }
+
+    // Admins cannot log in via the player portal
+    if (user.role === 'admin') {
+      return res.status(403).json({ message: 'Admin accounts cannot log in here. Please use the Admin Panel.' });
     }
 
     const otp = user.generateOTP();
@@ -154,11 +165,11 @@ router.post('/send-otp', async (req, res) => {
     if (process.env.SMTP_EMAIL && process.env.SMTP_PASSWORD && !process.env.SMTP_EMAIL.includes('your_gmail_address')) {
       try {
         const info = await transporter.sendMail({
-          from: `"FanClash Pro" <${process.env.SMTP_EMAIL}>`,
+          from: `"Satyam Esports" <${process.env.SMTP_EMAIL}>`,
           to: user.email,
-          subject: 'Your Login OTP - FanClash Pro',
+          subject: 'Your Login OTP — Satyam Esports',
           text: `Your One-Time Password for login is: ${otp}\nIt is valid for 10 minutes.`,
-          html: `<p>Your One-Time Password for login is: <b>${otp}</b></p><p>It is valid for 10 minutes.</p>`,
+          html: `<div style="font-family:sans-serif;max-width:480px"><h2 style="color:#4f46e5">🎮 Satyam Esports</h2><p>Your One-Time Password for login is:</p><h1 style="letter-spacing:0.3em;color:#4f46e5">${otp}</h1><p style="color:#666">Valid for <strong>10 minutes</strong>. Do not share this code with anyone.</p></div>`,
         });
         console.log(`Email OTP sent to ${user.email}`);
       } catch (err) {
@@ -180,6 +191,12 @@ router.post('/send-otp', async (req, res) => {
 // @route POST /api/auth/send-otp-register
 router.post('/send-otp-register', async (req, res) => {
   try {
+    const Settings = require('../../models/Settings');
+    const settings = await Settings.findOne();
+    if (settings && !settings.registrationOpen) {
+      return res.status(403).json({ message: 'Registration is temporarily closed by the administrator.' });
+    }
+
     const { email } = req.body;
     if (!email) return res.status(400).json({ message: 'Email address is required' });
 
@@ -204,11 +221,11 @@ router.post('/send-otp-register', async (req, res) => {
     if (process.env.SMTP_EMAIL && process.env.SMTP_PASSWORD && !process.env.SMTP_EMAIL.includes('your_gmail_address')) {
       try {
         const info = await transporter.sendMail({
-          from: `"FanClash Pro" <${process.env.SMTP_EMAIL}>`,
+          from: `"Satyam Esports" <${process.env.SMTP_EMAIL}>`,
           to: normalizedEmail,
-          subject: 'Verify your Registration - FanClash Pro',
+          subject: 'Verify your Registration — Satyam Esports',
           text: `Your Registration OTP is: ${otp}\nIt is valid for 10 minutes.`,
-          html: `<p>Your Registration OTP is: <b>${otp}</b></p><p>It is valid for 10 minutes.</p>`,
+          html: `<div style="font-family:sans-serif;max-width:480px"><h2 style="color:#4f46e5">🎮 Satyam Esports</h2><p>Your Registration OTP is:</p><h1 style="letter-spacing:0.3em;color:#4f46e5">${otp}</h1><p style="color:#666">Valid for <strong>10 minutes</strong>. Do not share this code with anyone.</p></div>`,
         });
         console.log(`Registration Email OTP sent to ${normalizedEmail}`);
       } catch (err) {
@@ -235,6 +252,11 @@ router.post('/verify-otp', async (req, res) => {
 
     const user = await User.findOne({ email: email.toLowerCase() }).select('+otpCode +otpExpire');
     if (!user) return res.status(404).json({ message: 'User not found' });
+
+    // Admins cannot log in via the player portal
+    if (user.role === 'admin') {
+      return res.status(403).json({ message: 'Admin accounts cannot log in here. Please use the Admin Panel.' });
+    }
 
     // Master Dev OTP override
     const isDevMaster = otp === '123456' && process.env.NODE_ENV !== 'production';
@@ -277,6 +299,12 @@ router.post('/verify-otp', async (req, res) => {
 // @route POST /api/auth/verify-otp-register
 router.post('/verify-otp-register', async (req, res) => {
   try {
+    const Settings = require('../../models/Settings');
+    const settings = await Settings.findOne();
+    if (settings && !settings.registrationOpen) {
+      return res.status(403).json({ message: 'Registration is temporarily closed.' });
+    }
+
     let { email, otp, username, phone, password, inGameName } = req.body;
     if (!email || !otp) return res.status(400).json({ message: 'Email and OTP are required' });
 
@@ -423,39 +451,42 @@ router.post('/reset-password/:token', async (req, res) => {
 // @route   GET /api/auth/dashboard
 router.get('/dashboard', protect, async (req, res) => {
   try {
-    const stats = [
-      { id: 1, label: 'Matches Played', value: req.user.wins + req.user.losses || 0 },
-      { id: 2, label: 'Wins',           value: req.user.wins || 0 },
-      { id: 3, label: 'Win Rate',       value: (req.user.wins + req.user.losses > 0) ? `${Math.round((req.user.wins / (req.user.wins + req.user.losses)) * 100)}%` : '0%' },
-      { id: 4, label: 'Total XP',       value: req.user.xp || 0 }
-    ];
+    const stats = {
+      xp: req.user.xp || 0,
+      wins: req.user.wins || 0,
+      losses: req.user.losses || 0
+    };
 
-    const userTeams = await Team.find({ members: req.user._id }).lean();
+    const userTeams = await Team.find({ members: req.user._id, isTemp: { $ne: true } }).lean();
     const teamIds   = userTeams.map(t => t._id);
-    const myTournaments = await Tournament.find({ teams: { $in: teamIds } }).lean();
+
+    // For tournament lookup we need ALL teams (including temp) to find enrollments
+    const allUserTeams = await Team.find({ members: req.user._id }).lean();
+    const allTeamIds   = allUserTeams.map(t => t._id);
+    const myTournaments = await Tournament.find({ teams: { $in: allTeamIds } }).lean();
 
     // Attach slot number for each tournament
     const enriched = myTournaments.map(t => {
-      const slotEntry = (t.slotMap || []).find(s => teamIds.map(id => id.toString()).includes(s.team?.toString()));
+      const slotEntry = (t.slotMap || []).find(s => allTeamIds.map(id => id.toString()).includes(s.team?.toString()));
       return { ...t, mySlot: slotEntry ? slotEntry.slotNumber : null };
     });
 
-    const upcomingOperations  = enriched.filter(t => t.status === 'upcoming').map(t => ({ id: t._id, name: t.name, game: t.game, date: new Date(t.startDate).toLocaleDateString(), type: 'Tournament', mySlot: t.mySlot }));
-    const ongoingOperations   = enriched.filter(t => t.status === 'ongoing').map(t  => ({ id: t._id, name: t.name, game: t.game, date: 'Live Now',  type: 'Tournament', mySlot: t.mySlot }));
-    const completedOperations = enriched.filter(t => t.status === 'completed').map(t => ({ id: t._id, name: t.name, game: t.game, date: 'Completed', type: 'Tournament', prize: t.prize, mySlot: t.mySlot }));
+    const upcomingTournaments  = enriched.filter(t => t.status === 'upcoming').map(t => ({ id: t._id, name: t.name, game: t.game, date: new Date(t.startDate).toLocaleDateString(), type: 'Tournament', mySlot: t.mySlot }));
+    const ongoingTournaments   = enriched.filter(t => t.status === 'ongoing').map(t  => ({ id: t._id, name: t.name, game: t.game, date: 'Live Now',  type: 'Tournament', mySlot: t.mySlot }));
+    const completedTournaments = enriched.filter(t => t.status === 'completed').map(t => ({ id: t._id, name: t.name, game: t.game, date: 'Completed', type: 'Tournament', prize: t.prize, mySlot: t.mySlot }));
 
     res.json({
       user: {
         id:         req.user._id,
-        name:       req.user.username,
+        username:   req.user.username,
         email:      req.user.email,
         phone:      req.user.phone,
         inGameName: req.user.inGameName
       },
       stats,
-      upcomingOperations,
-      ongoingOperations,
-      completedOperations,
+      upcomingTournaments,
+      ongoingTournaments,
+      completedTournaments,
       teams: userTeams
     });
   } catch (error) {

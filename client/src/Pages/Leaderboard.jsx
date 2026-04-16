@@ -36,7 +36,15 @@ const Leaderboard = () => {
   const fetchLeaderboard = async () => {
     setLoading(true);
     try {
-      const res  = await fetch('/api/leaderboard');
+      // Map filter key to backend game names if needed, or use directly
+      const url = filter === 'global' ? '/api/leaderboard' : `/api/leaderboard/game/${encodeURIComponent(
+        filter === 'solo' ? 'Full Map - Solo' :
+        filter === 'duo'  ? 'Full Map - Duo' :
+        filter === 'squad' ? 'Full Map - Squad' :
+        filter === 'clash' ? 'Clash Squad 4v4' : filter
+      )}`;
+      
+      const res  = await fetch(url);
       const data = await res.json();
       setPlayers(Array.isArray(data) ? data : []);
     } catch (error) {

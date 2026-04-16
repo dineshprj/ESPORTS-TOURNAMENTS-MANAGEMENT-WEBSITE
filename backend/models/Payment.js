@@ -27,18 +27,24 @@ const PaymentSchema = new mongoose.Schema({
   },
   razorpayOrderId: {
     type: String,
-    required: true
+    default: null         // null for simulated payments
   },
   razorpayPaymentId: {
-    type: String
+    type: String,
+    default: null
   },
   razorpaySignature: {
-    type: String
+    type: String,
+    default: null
   },
   status: {
     type: String,
     enum: ['created', 'paid', 'failed'],
     default: 'created'
+  },
+  simulated: {
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true

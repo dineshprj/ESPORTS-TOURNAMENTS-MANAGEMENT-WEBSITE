@@ -75,34 +75,24 @@ app.use('/api/admin', require('./routes/public/adminRoutes'));
 app.use('/api/certificates', require('./routes/public/certificateRoutes'));
 app.use('/api/payment', require('./routes/public/paymentRoutes'));
 app.use('/api/support', require('./routes/public/supportRoutes'));
+app.use('/api/notifications', require('./routes/public/notificationRoutes'));
+
 
 // ========== DATABASE CONNECTION ==========
 const connectDB = async () => {
   try {
-    // Clean connection string - remove appName parameter if causing issues
-    const cleanUri = process.env.MONGO_URI.split('?')[0];
-    
     const conn = await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 30000, // 30 seconds timeout
+      serverSelectionTimeoutMS: 30000,
       socketTimeoutMS: 45000,
-      family: 4, // Use IPv4
+      family: 4,
       retryWrites: true,
       w: 'majority'
     });
-    
+
     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
     console.log(`📊 Database: ${conn.connection.name}`);
-    console.log(`🔗 Connection: ${conn.connection.port ? 'Atlas' : 'Local'}`);
-
   } catch (error) {
     console.error('❌ MongoDB Connection Error:', error.message);
-    console.log('\n💡 FIX THIS:');
-    console.log('1. Go to MongoDB Atlas → Network Access');
-    console.log('2. Add IP: 0.0.0.0/0 (Allow from anywhere)');
-    console.log('3. Wait 2 minutes');
-    console.log('4. Run: npm run dev again');
-    console.log('\n📌 Direct link: https://cloud.mongodb.com');
-    
     process.exit(1);
   }
 };

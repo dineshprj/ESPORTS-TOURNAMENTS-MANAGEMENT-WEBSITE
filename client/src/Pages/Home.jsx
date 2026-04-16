@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
 
 // Game mode definitions — keys match tournament.game from DB
 const MODES = [
@@ -66,6 +67,7 @@ function calcKillBonus(game, entryFee, teams) {
 
 // ── Home Page ────────────────────────────────────────────────────────────────
 const Home = () => {
+  const { user } = useContext(AuthContext);
   const [allTournaments, setAllTournaments] = useState([]);
   const [liveMatches,    setLiveMatches]    = useState([]);
   const [topPlayers,     setTopPlayers]     = useState([]);
@@ -160,11 +162,20 @@ const Home = () => {
             >
               🏆 Enter Tournament
             </Link>
-            <Link to="/register"
-              className="w-full sm:w-auto px-14 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-white hover:text-black transition-all duration-500 backdrop-blur-xl"
-            >
-              Create Account
-            </Link>
+            {!user && (
+              <Link to="/register"
+                className="w-full sm:w-auto px-14 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-white hover:text-black transition-all duration-500 backdrop-blur-xl"
+              >
+                Create Account
+              </Link>
+            )}
+            {user && (
+              <Link to="/dashboard"
+                className="w-full sm:w-auto px-14 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-white hover:text-black transition-all duration-500 backdrop-blur-xl"
+              >
+                My Dashboard →
+              </Link>
+            )}
           </div>
 
           {/* Live stats bar */}
@@ -488,21 +499,46 @@ const Home = () => {
               Ready for<br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Booyah?</span>
             </h2>
-            <p className="text-lg text-gray-400 font-light mb-10 max-w-lg mx-auto">
-              Register, enroll in a Free Fire MAX tournament, and fight for the prize pool. One server. One winner.
-            </p>
-            <div className="flex flex-col sm:flex-row justify-center gap-4">
-              <Link to="/register"
-                className="px-12 py-5 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:scale-105 transition-all shadow-[0_0_30px_rgba(249,115,22,0.4)]"
-              >
-                Create Account
-              </Link>
-              <Link to="/tournaments"
-                className="px-12 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:bg-white hover:text-black transition-all"
-              >
-                Browse Tournaments
-              </Link>
-            </div>
+
+            {user ? (
+              /* Logged-in CTA */
+              <>
+                <p className="text-lg text-gray-400 font-light mb-10 max-w-lg mx-auto">
+                  You're already in. Browse open tournaments, enroll your team, and fight for the prize pool.
+                </p>
+                <div className="flex flex-col sm:flex-row justify-center gap-4">
+                  <Link to="/tournaments"
+                    className="px-12 py-5 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:scale-105 transition-all shadow-[0_0_30px_rgba(249,115,22,0.4)]"
+                  >
+                    Browse Tournaments
+                  </Link>
+                  <Link to="/dashboard"
+                    className="px-12 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:bg-white hover:text-black transition-all"
+                  >
+                    My Dashboard →
+                  </Link>
+                </div>
+              </>
+            ) : (
+              /* Guest CTA */
+              <>
+                <p className="text-lg text-gray-400 font-light mb-10 max-w-lg mx-auto">
+                  Register, enroll in a Free Fire MAX tournament, and fight for the prize pool. One server. One winner.
+                </p>
+                <div className="flex flex-col sm:flex-row justify-center gap-4">
+                  <Link to="/register"
+                    className="px-12 py-5 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:scale-105 transition-all shadow-[0_0_30px_rgba(249,115,22,0.4)]"
+                  >
+                    Create Account
+                  </Link>
+                  <Link to="/tournaments"
+                    className="px-12 py-5 bg-white/[0.05] border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-xs hover:bg-white hover:text-black transition-all"
+                  >
+                    Browse Tournaments
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
         </section>
       </div>
